@@ -1,0 +1,34 @@
+.DS_Store
+.idea/
+.vscode/
+
+# Node
+node_modules/
+dist/
+*.log
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.sqlite
+*.db
+
+# Solana / Anchor
+target/
+.anchor/
+**/target/
+**/test-ledger/
+test-ledger/
+**/deploy/
+**/*.so
+**/*.keypair
+
+# Localnet ledgers
+/tmp/solana-ledger
+
+# Env
+.env
+.env.local

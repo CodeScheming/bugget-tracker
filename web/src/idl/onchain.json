@@ -1,0 +1,93 @@
+{
+  "version": "0.1.0",
+  "name": "onchain",
+  "instructions": [
+    {
+      "name": "createBudget",
+      "accounts": [
+        { "name": "authority", "isMut": true, "isSigner": true },
+        { "name": "budget", "isMut": true, "isSigner": false },
+        { "name": "systemProgram", "isMut": false, "isSigner": false }
+      ],
+      "args": [
+        { "name": "name", "type": "string" },
+        { "name": "currency", "type": "string" },
+        { "name": "limit", "type": "i64" },
+        { "name": "period", "type": "u8" }
+      ]
+    },
+    {
+      "name": "updateBudget",
+      "accounts": [
+        { "name": "budget", "isMut": true, "isSigner": false },
+        { "name": "authority", "isMut": false, "isSigner": true }
+      ],
+      "args": [
+        { "name": "name", "type": "string" },
+        { "name": "currency", "type": "string" },
+        { "name": "limit", "type": "i64" },
+        { "name": "period", "type": "u8" }
+      ]
+    },
+    {
+      "name": "addTransaction",
+      "accounts": [
+        { "name": "budget", "isMut": true, "isSigner": false },
+        { "name": "authority", "isMut": false, "isSigner": true },
+        { "name": "transaction", "isMut": true, "isSigner": false },
+        { "name": "systemProgram", "isMut": false, "isSigner": false }
+      ],
+      "args": [
+        { "name": "amount", "type": "i64" },
+        { "name": "category", "type": "string" },
+        { "name": "note", "type": "string" },
+        { "name": "occurredAt", "type": "i64" },
+        { "name": "recurring", "type": "bool" }
+      ]
+    },
+    {
+      "name": "closeBudget",
+      "accounts": [
+        { "name": "budget", "isMut": true, "isSigner": false },
+        { "name": "authority", "isMut": false, "isSigner": true }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "budget",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "authority", "type": "publicKey" },
+          { "name": "name", "type": "string" },
+          { "name": "currency", "type": "string" },
+          { "name": "limit", "type": "i64" },
+          { "name": "period", "type": "u8" },
+          { "name": "createdAt", "type": "i64" },
+          { "name": "updatedAt", "type": "i64" },
+          { "name": "transactionCount", "type": "u64" }
+        ]
+      }
+    },
+    {
+      "name": "transaction",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "authority", "type": "publicKey" },
+          { "name": "budget", "type": "publicKey" },
+          { "name": "amount", "type": "i64" },
+          { "name": "category", "type": "string" },
+          { "name": "note", "type": "string" },
+          { "name": "occurredAt", "type": "i64" },
+          { "name": "recurring", "type": "bool" }
+        ]
+      }
+    }
+  ],
+  "metadata": {
+    "address": "9NiEMANqStedgsbupBT9Dpzgv8QiD89EXkPrWiJjTi53"
+  }
+}
