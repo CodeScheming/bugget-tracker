@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
-import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { format } from "date-fns";
 import {
   Area,
@@ -13,7 +11,16 @@ import {
 
 import type { AppState, Budget, BudgetPeriod, Transaction, Alert } from "./types";
 import { defaultState, loadState, saveState } from "./lib/storage";
-import { createBudgetOnchain, addTransactionOnchain } from "./lib/solana";
+import {
+  createBudget as createBudgetApi,
+  createTransaction as createTransactionApi,
+  deleteBudget as deleteBudgetApi,
+  getToken,
+  listBudgets,
+  listTransactions,
+  setToken,
+  signInWithPassword,
+} from "./lib/api";
 
 const periods: { label: string; value: BudgetPeriod }[] = [
   { label: "Weekly", value: "weekly" },
@@ -72,9 +79,12 @@ function formatMoney(amount: number, currency: string) {
 }
 
 export default function App() {
-  const { connection } = useConnection();
-  const wallet = useWallet();
   const [state, setState] = useState<AppState>(defaultState);
+  const [authToken, setAuthToken] = useState<string>(() => getToken());
+  const [authMessage, setAuthMessage] = useState<string>("");
+  const [authError, setAuthError] = useState<string>("");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authPassword, setAuthPassword] = useState("");
 
   const [budgetForm, setBudgetForm] = useState({
     name: "",
@@ -100,6 +110,22 @@ export default function App() {
   useEffect(() => {
     saveState(state);
   }, [state]);
+
+  useEffect(() => {
+    if (!authToken) return;
+    let isMounted = true;
+    Promise.all([listBudgets(), listTransactions()])
+      .then(([budgets, transactions]) => {
+        if (!isMounted) return;
+        setState((prev) => ({ ...prev, budgets, transactions }));
+      })
+      .catch(() => {
+        if (!isMounted) return;
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [authToken]);
 
   const budgets = state.budgets;
   const transactions = state.transactions;
@@ -150,16 +176,8 @@ export default function App() {
         .filter(Boolean),
     };
 
-    if (state.useOnchain && wallet.publicKey) {
-      const onchainAddress = await createBudgetOnchain({
-        connection,
-        wallet,
-        budget,
-      });
-      if (onchainAddress) {
-        budget.id = onchainAddress;
-        budget.onchainAddress = onchainAddress;
-      }
+    if (authToken) {
+      await createBudgetApi(budget);
     }
 
     setState((prev) => ({
@@ -182,12 +200,8 @@ export default function App() {
       recurring: transactionForm.recurring,
     };
 
-    if (state.useOnchain && wallet.publicKey) {
-      await addTransactionOnchain({
-        connection,
-        wallet,
-        transaction: tx,
-      });
+    if (authToken) {
+      await createTransactionApi(tx);
     }
 
     setState((prev) => ({
@@ -197,7 +211,10 @@ export default function App() {
     setTransactionForm((prev) => ({ ...prev, amount: "", note: "" }));
   }
 
-  function removeBudget(id: string) {
+  async function removeBudget(id: string) {
+    if (authToken) {
+      await deleteBudgetApi(id);
+    }
     setState((prev) => ({
       ...prev,
       budgets: prev.budgets.filter((budget) => budget.id !== id),
@@ -205,8 +222,25 @@ export default function App() {
     }));
   }
 
-  function toggleOnchain(value: boolean) {
-    setState((prev) => ({ ...prev, useOnchain: value }));
+  async function handleSignIn() {
+    setAuthLoading(true);
+    setAuthError("");
+    try {
+      const { token } = await signInWithPassword(authPassword);
+      setToken(token);
+      setAuthToken(token);
+      setAuthMessage("Signed in. Sync is now enabled.");
+    } catch (err) {
+      setAuthError("Sign in failed. Ensure the password is exactly 16 digits.");
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  function handleSignOut() {
+    setToken("");
+    setAuthToken("");
+    setAuthMessage("Signed out.");
   }
 
   return (
@@ -219,19 +253,45 @@ export default function App() {
               <p className="text-sm uppercase tracking-[0.2em] text-slate-500">Solana Budget Lab</p>
               <h1 className="text-3xl md:text-4xl font-semibold">Featureful budget tracking with on-chain anchors.</h1>
               <p className="mt-3 text-slate-600 max-w-xl">
-                Track budgets, manage transactions, analyze spending, and optionally write to Solana localnet.
+                Track budgets, manage transactions, analyze spending, and sync with the backend.
               </p>
             </div>
             <div className="flex flex-col gap-3">
-              <WalletMultiButton className="!bg-slate-900 !rounded-full !text-white" />
-              <label className="flex items-center gap-2 text-sm text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={state.useOnchain}
-                  onChange={(event) => toggleOnchain(event.target.checked)}
-                />
-                Write new entries on-chain (localnet)
-              </label>
+              <div className="rounded-2xl border border-slate-200 bg-white/80 p-4">
+                <p className="text-xs uppercase tracking-[0.2em] text-slate-400">Sign in</p>
+                <p className="mt-2 text-sm text-slate-600">
+                  Use your 16-digit password to access your budgets across devices.
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                  <input
+                    className="w-full rounded-xl border border-slate-200 bg-white/90 px-4 py-2"
+                    placeholder="16-digit password"
+                    value={authPassword}
+                    onChange={(event) => setAuthPassword(event.target.value.replace(/\D/g, ""))}
+                    maxLength={16}
+                  />
+                  <button
+                    className="rounded-full bg-slate-900 px-4 py-2 text-white disabled:opacity-60"
+                    onClick={handleSignIn}
+                    disabled={authLoading || authPassword.length !== 16}
+                  >
+                    {authToken ? "Re-authenticate" : authLoading ? "Signing..." : "Sign in"}
+                  </button>
+                  {authToken && (
+                    <button
+                      className="rounded-full border border-rose-200 px-4 py-2 text-rose-600"
+                      onClick={handleSignOut}
+                    >
+                      Sign out
+                    </button>
+                  )}
+                </div>
+                {authMessage && <p className="mt-2 text-xs text-emerald-600">{authMessage}</p>}
+                {authError && <p className="mt-2 text-xs text-rose-600">{authError}</p>}
+              </div>
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-700">
+                On-chain writes are routed through the treasury wallet (coming next). For now, budgets sync via backend.
+              </div>
             </div>
           </div>
           <div className="grid gap-4 md:grid-cols-3">
@@ -244,18 +304,13 @@ export default function App() {
               <p className="text-2xl font-semibold">{formatMoney(totalSpend, "USD")}</p>
             </div>
             <div className="rounded-2xl bg-white/80 p-4">
-              <p className="text-xs uppercase tracking-wide text-slate-400">On-chain status</p>
-              <p className="text-2xl font-semibold">{state.useOnchain ? "Enabled" : "Local"}</p>
+              <p className="text-xs uppercase tracking-wide text-slate-400">Sync status</p>
+              <p className="text-2xl font-semibold">{authToken ? "Synced" : "Local"}</p>
               <p className="text-xs text-slate-500">
-                {wallet.publicKey ? `Wallet: ${wallet.publicKey.toBase58().slice(0, 8)}...` : "Connect wallet"}
+                {authToken ? "Backend sync enabled" : "Sign in to sync"}
               </p>
             </div>
           </div>
-          {state.useOnchain && !wallet.publicKey && (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
-              Connect a wallet to write new budgets and transactions on-chain.
-            </div>
-          )}
         </header>
 
         <section className="mt-10 grid gap-8 md:grid-cols-[1.1fr_0.9fr]">
